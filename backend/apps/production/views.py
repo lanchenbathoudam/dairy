@@ -182,7 +182,7 @@ class MilkRecordViewSet(viewsets.ModelViewSet):
         missing_morning = [c for c in active_cows if c['id'] not in morning_recorded_ids]
         missing_evening = [c for c in active_cows if c['id'] not in evening_recorded_ids]
 
-        producing_cows = records.values('cow').distinct().count()
+        producing_cows = records.order_by().values('cow_id').distinct().count()
 
         return Response({
             "date": str(target_date),

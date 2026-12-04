@@ -1,5 +1,6 @@
 import { apiClient } from './api'
 import {
+  AnalyticsPeriod,
   Buyer,
   Cow,
   CowHistoryItem,
@@ -10,6 +11,7 @@ import {
   MilkRecord,
   PaginatedResponse,
   Payment,
+  PeriodAnalyticsResponse,
   ProductionLimits,
   SupplyRecord,
   User,
@@ -333,9 +335,67 @@ export const analyticsApi = {
     const res = await apiClient.get<DashboardAnalytics>('/analytics/dashboard/')
     return res.data
   },
+  async periodSummary(params: {
+    period: AnalyticsPeriod
+    date_from?: string
+    date_to?: string
+    cow?: number
+    session?: string
+  }): Promise<PeriodAnalyticsResponse> {
+    const res = await apiClient.get<PeriodAnalyticsResponse>('/analytics/summary/', { params })
+    return res.data
+  },
 }
 
 export const reportsApi = {
+  async summary(params: {
+    date_from?: string
+    date_to?: string
+    cow?: number
+    session?: string
+    period?: AnalyticsPeriod
+  }) {
+    const res = await apiClient.get('/reports/summary/', { params })
+    return res.data as {
+      period: { date_from: string; date_to: string }
+      is_incomplete_period: boolean
+      incomplete_reasons: string[]
+      production: PeriodAnalyticsResponse['summary']
+      wholesale: {
+        total_supplied_litres: string
+        retained_litres: string
+        total_billed_inr: string
+        total_received_inr: string
+        period_net_receivable_inr: string
+      }
+    }
+  },
+  async downloadPDF(params: {
+    date_from?: string
+    date_to?: string
+    cow?: number
+    session?: string
+    period?: AnalyticsPeriod
+  }): Promise<void> {
+    const res = await apiClient.get('/reports/pdf/', {
+      params,
+      responseType: 'blob',
+    })
+    triggerBlobDownload(res.data, `dairytrack_report_${params.date_from || 'all'}_${params.date_to || 'now'}.pdf`)
+  },
+  async downloadExcel(params: {
+    date_from?: string
+    date_to?: string
+    cow?: number
+    session?: string
+    period?: AnalyticsPeriod
+  }): Promise<void> {
+    const res = await apiClient.get('/reports/excel/', {
+      params,
+      responseType: 'blob',
+    })
+    triggerBlobDownload(res.data, `dairytrack_workbook_${params.date_from || 'all'}_${params.date_to || 'now'}.xlsx`)
+  },
   async downloadProductionCSV(dateFrom?: string, dateTo?: string): Promise<void> {
     const res = await apiClient.get('/reports/production/csv/', {
       params: { date_from: dateFrom, date_to: dateTo },

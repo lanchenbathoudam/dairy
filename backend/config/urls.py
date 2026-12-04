@@ -38,11 +38,16 @@ def api_root(request):
                 "expenses": "/api/finance/expenses/",
             },
             "analytics": {
+                "summary": "/api/analytics/summary/",
                 "dashboard": "/api/analytics/dashboard/",
                 "daily": "/api/analytics/daily/",
+                "monthly": "/api/analytics/monthly/",
+                "yearly": "/api/analytics/yearly/",
                 "cow_ranking": "/api/analytics/cow-ranking/",
             },
             "reports": {
+                "pdf": "/api/reports/pdf/",
+                "excel": "/api/reports/excel/",
                 "production_csv": "/api/reports/production/csv/",
                 "supply_csv": "/api/reports/supply/csv/",
                 "summary": "/api/reports/summary/",

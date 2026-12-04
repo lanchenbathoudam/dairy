@@ -147,3 +147,58 @@ export interface ProductionLimits {
   warning_session_litres: number
   max_session_litres: number
 }
+
+export type AnalyticsPeriod = 'daily' | 'weekly' | 'monthly' | 'yearly'
+
+export interface PeriodAnalyticsBucket {
+  period_key: string
+  label: string
+  morning_litres: string
+  evening_litres: string
+  total_litres: string
+  is_incomplete: boolean
+  days_recorded?: number
+}
+
+export interface CowPerformanceRow {
+  rank: number
+  cow_id: number
+  cow_code: string
+  display_name: string
+  breed: string
+  status: CowStatus
+  morning_litres: string
+  evening_litres: string
+  total_litres: string
+  avg_per_session: string
+  recorded_sessions: number
+}
+
+export interface PeriodAnalyticsResponse {
+  period: AnalyticsPeriod
+  date_from: string
+  date_to: string
+  total_calendar_days: number
+  days_with_records: number
+  missing_days_count: number
+  is_incomplete_period: boolean
+  incomplete_reasons: string[]
+  summary: {
+    total_litres: string
+    morning_litres: string
+    evening_litres: string
+    morning_pct: string
+    evening_pct: string
+    active_cows_count: number
+    producing_cows_count: number
+    avg_per_producing_cow: string
+    highest_day: { date: string; total_litres: string } | null
+    lowest_day: { date: string; total_litres: string } | null
+    previous_period_litres: string
+    period_change_pct: string | null
+  }
+  buckets: PeriodAnalyticsBucket[]
+  cow_performance: CowPerformanceRow[]
+  top_performers: CowPerformanceRow[]
+  low_performers: CowPerformanceRow[]
+}
