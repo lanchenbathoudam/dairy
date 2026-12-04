@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import {
   Milk,
   Plus,
@@ -11,10 +12,14 @@ import {
   Calendar,
   Tag,
   CheckCircle2,
+  History,
+  Sunrise,
+  Sunset,
 } from 'lucide-react'
 import { useFarm } from '../context/FarmContext'
 import { useAuth } from '../context/AuthContext'
 import { extractApiError } from '../services/api'
+import { cowsApi } from '../services/dairyApi'
 import { Cow, CowStatus } from '../types'
 import PillTabs from '../components/PillTabs'
 import Modal from '../components/Modal'
@@ -27,8 +32,22 @@ export const CowsPage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [selectedCowForEdit, setSelectedCowForEdit] = useState<Cow | null>(null)
+  const [selectedCowForHistory, setSelectedCowForHistory] = useState<Cow | null>(null)
+  const [historyDateFrom, setHistoryDateFrom] = useState('')
+  const [historyDateTo, setHistoryDateTo] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
+
+  const cowHistoryQuery = useQuery({
+    queryKey: ['cows', 'history', selectedCowForHistory?.id, historyDateFrom, historyDateTo],
+    queryFn: () =>
+      cowsApi.history(
+        selectedCowForHistory!.id,
+        historyDateFrom || undefined,
+        historyDateTo || undefined
+      ),
+    enabled: Boolean(selectedCowForHistory),
+  })
 
   // Form states for new cow
   const [newCode, setNewCode] = useState('')
@@ -250,14 +269,27 @@ export const CowsPage: React.FC = () => {
               )}
             </div>
 
-            {canWrite && (
+            <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => openEditModal(cow)}
-                className="w-full py-2 text-xs font-semibold rounded-xl glass hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
+                onClick={() => {
+                  setHistoryDateFrom('')
+                  setHistoryDateTo('')
+                  setSelectedCowForHistory(cow)
+                }}
+                className="flex-1 py-2 px-3 text-xs font-semibold rounded-xl glass hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 transition-colors cursor-pointer inline-flex items-center justify-center gap-1.5"
               >
-                Update Status / Observations
+                <History size={13} />
+                Yield History
               </button>
-            )}
+              {canWrite && (
+                <button
+                  onClick={() => openEditModal(cow)}
+                  className="flex-1 py-2 px-3 text-xs font-semibold rounded-xl glass hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
+                >
+                  Update Status
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>
@@ -422,6 +454,88 @@ export const CowsPage: React.FC = () => {
             </button>
           </div>
         </form>
+      </Modal>
+
+      {/* Modal: Cow Profile & Production History */}
+      <Modal
+        isOpen={!!selectedCowForHistory}
+        onClose={() => setSelectedCowForHistory(null)}
+        title={`Yield History — ${selectedCowForHistory?.display_name} (${selectedCowForHistory?.cow_code})`}
+      >
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-3 gap-2 p-3 rounded-2xl bg-black/5 dark:bg-white/5">
+            <div>
+              <span className="text-[10px] text-neutral-400 uppercase block">Breed</span>
+              <span className="font-semibold text-neutral-900 dark:text-white">{selectedCowForHistory?.breed}</span>
+            </div>
+            <div>
+              <span className="text-[10px] text-neutral-400 uppercase block">Weekly Avg</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {(selectedCowForHistory?.weekly_avg_litres || 0).toFixed(2)} L
+              </span>
+            </div>
+            <div>
+              <span className="text-[10px] text-neutral-400 uppercase block">Records Shown</span>
+              <span className="font-bold text-neutral-900 dark:text-white">
+                {cowHistoryQuery.data?.length ?? 0}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="block text-[10px] font-bold text-neutral-400 uppercase mb-1">From Date</label>
+              <input
+                type="date"
+                value={historyDateFrom}
+                onChange={e => setHistoryDateFrom(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-xl glass text-neutral-900 dark:text-white focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-neutral-400 uppercase mb-1">To Date</label>
+              <input
+                type="date"
+                value={historyDateTo}
+                onChange={e => setHistoryDateTo(e.target.value)}
+                className="w-full px-3 py-1.5 rounded-xl glass text-neutral-900 dark:text-white focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="max-h-64 overflow-y-auto divide-y divide-black/5 dark:divide-white/5 rounded-2xl glass p-2">
+            {cowHistoryQuery.isLoading ? (
+              <p className="p-4 text-center text-neutral-400">Loading cow yield history...</p>
+            ) : (cowHistoryQuery.data ?? []).length === 0 ? (
+              <p className="p-4 text-center text-neutral-400">No yield entries recorded in this date range.</p>
+            ) : (
+              (cowHistoryQuery.data ?? []).map(item => (
+                <div key={item.id} className="flex items-center justify-between py-2 px-2">
+                  <div className="flex items-center gap-2">
+                    {item.session === 'MORNING' ? (
+                      <Sunrise size={13} className="text-amber-500" />
+                    ) : (
+                      <Sunset size={13} className="text-sky-500" />
+                    )}
+                    <span className="font-semibold text-neutral-800 dark:text-neutral-200">
+                      {item.production_date}
+                    </span>
+                    <span className="text-[10px] uppercase text-neutral-400">{item.session}</span>
+                  </div>
+                  <span
+                    className={`font-bold ${
+                      item.quantity_litres === 0
+                        ? 'text-neutral-500'
+                        : 'text-emerald-600 dark:text-emerald-400'
+                    }`}
+                  >
+                    {item.quantity_litres.toFixed(2)} L
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
       </Modal>
     </div>
   )

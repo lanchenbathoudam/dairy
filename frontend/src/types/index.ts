@@ -114,3 +114,36 @@ export interface DashboardAnalytics {
     weekly_litres: string
   } | null
 }
+
+export interface CowHistoryItem {
+  id: number
+  production_date: string
+  session: MilkingSession
+  quantity_litres: number
+  notes?: string
+  recorded_at: string
+}
+
+export interface MissingCowRef {
+  id: number
+  cow_code: string
+  display_name: string
+}
+
+export interface DailyProductionSummary {
+  date: string
+  morning_litres: string
+  evening_litres: string
+  daily_total_litres: string
+  active_cows: number
+  producing_cows: number
+  missing_entries: number
+  missing_morning_cows: MissingCowRef[]
+  missing_evening_cows: MissingCowRef[]
+}
+
+export interface ProductionLimits {
+  min_session_litres: number
+  warning_session_litres: number
+  max_session_litres: number
+}

@@ -2,12 +2,15 @@ import { apiClient } from './api'
 import {
   Buyer,
   Cow,
+  CowHistoryItem,
   CowStatus,
+  DailyProductionSummary,
   DashboardAnalytics,
   MilkRate,
   MilkRecord,
   PaginatedResponse,
   Payment,
+  ProductionLimits,
   SupplyRecord,
   User,
 } from '../types'
@@ -205,6 +208,23 @@ export const cowsApi = {
     const res = await apiClient.patch<RawCow>(`/cows/${id}/`, body)
     return mapCow(res.data)
   },
+  async history(id: number, dateFrom?: string, dateTo?: string): Promise<CowHistoryItem[]> {
+    const params: Record<string, string> = {}
+    if (dateFrom) params.date_from = dateFrom
+    if (dateTo) params.date_to = dateTo
+    const res = await apiClient.get<Array<{
+      id: number
+      production_date: string
+      session: 'MORNING' | 'EVENING'
+      quantity_litres: string | number
+      notes?: string
+      recorded_at: string
+    }>>(`/cows/${id}/history/`, { params })
+    return res.data.map(item => ({
+      ...item,
+      quantity_litres: Number(item.quantity_litres),
+    }))
+  },
 }
 
 export const productionApi = {
@@ -236,6 +256,28 @@ export const productionApi = {
       cow_count: number
     }>('/production/records/batch-session/', payload)
     return res.data
+  },
+  async updateRecord(id: number, payload: { quantity_litres: string; notes: string }): Promise<MilkRecord> {
+    const res = await apiClient.patch<RawMilkRecord>(`/production/records/${id}/`, payload)
+    return mapMilkRecord(res.data)
+  },
+  async getDailySummary(date: string): Promise<DailyProductionSummary> {
+    const res = await apiClient.get<DailyProductionSummary>('/production/records/summary/daily/', {
+      params: { date },
+    })
+    return res.data
+  },
+  async getLimits(): Promise<ProductionLimits> {
+    const res = await apiClient.get<{
+      min_session_litres: string
+      warning_session_litres: string
+      max_session_litres: string
+    }>('/production/records/limits/')
+    return {
+      min_session_litres: Number(res.data.min_session_litres),
+      warning_session_litres: Number(res.data.warning_session_litres),
+      max_session_litres: Number(res.data.max_session_litres),
+    }
   },
 }
 

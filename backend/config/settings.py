@@ -118,3 +118,7 @@ SIMPLE_JWT = {
     'BLACKLIST_AFTER_ROTATION': False,
     'AUTH_HEADER_TYPES': ('Bearer',),
 }
+
+# Configurable Milk Production Validation Limits (Litres per cow per session)
+DAIRYTRACK_MAX_SESSION_LITRES = os.getenv('DAIRYTRACK_MAX_SESSION_LITRES', '45.00')
+DAIRYTRACK_WARNING_SESSION_LITRES = os.getenv('DAIRYTRACK_WARNING_SESSION_LITRES', '20.00')

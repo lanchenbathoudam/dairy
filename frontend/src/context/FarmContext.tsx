@@ -8,6 +8,7 @@ import {
   Buyer,
   MilkRate,
   DashboardAnalytics,
+  ProductionLimits,
 } from '../types'
 import {
   cowsApi,
@@ -25,6 +26,7 @@ interface FarmContextType {
   payments: Payment[]
   buyer: Buyer
   rate: MilkRate
+  limits: ProductionLimits
   dashboardStats: DashboardAnalytics | undefined
   isLoading: boolean
   isError: boolean
@@ -37,6 +39,7 @@ interface FarmContextType {
     session: 'MORNING' | 'EVENING',
     entries: { cowId: number; litres: number }[]
   ) => Promise<void>
+  updateMilkRecord: (recordId: number, quantityLitres: number, notes: string) => Promise<MilkRecord>
   recordSupply: (
     date: string,
     session: 'MORNING' | 'EVENING' | 'FULL_DAY',
@@ -113,6 +116,12 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     enabled,
   })
 
+  const limitsQuery = useQuery({
+    queryKey: ['production', 'limits'],
+    queryFn: productionApi.getLimits,
+    enabled,
+  })
+
   const addCowMutation = useMutation({
     mutationFn: (cow: Omit<Cow, 'id'>) => cowsApi.create(cow),
     onSuccess: () => {
@@ -143,6 +152,19 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
           cow_id: e.cowId,
           quantity_litres: e.litres.toFixed(2),
         })),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production'] })
+      queryClient.invalidateQueries({ queryKey: ['cows'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+
+  const updateMilkRecordMutation = useMutation({
+    mutationFn: ({ recordId, quantityLitres, notes }: { recordId: number; quantityLitres: number; notes: string }) =>
+      productionApi.updateRecord(recordId, {
+        quantity_litres: quantityLitres.toFixed(2),
+        notes,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['production'] })
@@ -230,6 +252,9 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await batchSessionMutation.mutateAsync({ date, session, entries })
   }
 
+  const updateMilkRecord = (recordId: number, quantityLitres: number, notes: string) =>
+    updateMilkRecordMutation.mutateAsync({ recordId, quantityLitres, notes })
+
   const recordSupply = (
     date: string,
     session: 'MORNING' | 'EVENING' | 'FULL_DAY',
@@ -247,6 +272,12 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const recordPayment = (payment: Omit<Payment, 'id'>) =>
     createPaymentMutation.mutateAsync(payment)
 
+  const limits: ProductionLimits = limitsQuery.data ?? {
+    min_session_litres: 0,
+    warning_session_litres: 20,
+    max_session_litres: 45,
+  }
+
   return (
     <FarmContext.Provider
       value={{
@@ -256,6 +287,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
         payments,
         buyer: activeBuyer,
         rate,
+        limits,
         dashboardStats: dashboardQuery.data,
         isLoading,
         isError,
@@ -264,6 +296,7 @@ export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children
         addCow,
         updateCowStatus,
         recordMilkingSession,
+        updateMilkRecord,
         recordSupply,
         recordPayment,
       }}

@@ -45,15 +45,23 @@ class CowViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['get'])
     def history(self, request, pk=None):
-        """Returns recent milk yield records for this cow."""
+        """Returns milk yield history for this cow, optionally filtered by date_from & date_to."""
         cow = self.get_object()
-        records = MilkRecord.objects.filter(cow=cow).order_by('-production_date', '-session')[:30]
+        qs = MilkRecord.objects.filter(cow=cow).order_by('-production_date', '-session')
+        date_from = request.query_params.get('date_from')
+        date_to = request.query_params.get('date_to')
+        if date_from:
+            qs = qs.filter(production_date__gte=date_from)
+        if date_to:
+            qs = qs.filter(production_date__lte=date_to)
+        records = qs[:60]
         data = [
             {
                 "id": r.id,
                 "production_date": r.production_date.isoformat(),
                 "session": r.session,
                 "quantity_litres": str(r.quantity_litres),
+                "notes": r.notes,
                 "recorded_at": r.created_at.isoformat(),
             }
             for r in records
