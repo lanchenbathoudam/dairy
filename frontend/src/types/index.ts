@@ -9,6 +9,7 @@ export interface Cow {
   status: CowStatus
   notes?: string
   last_yield?: number
+  weekly_avg_litres?: number
   days_in_lactation?: number
 }
 
@@ -35,6 +36,8 @@ export interface Buyer {
   email: string
   address: string
   is_active: boolean
+  total_supplied_litres?: number
+  total_billed_amount?: number
 }
 
 export interface MilkRate {
@@ -60,6 +63,7 @@ export interface SupplyRecord {
 export interface Payment {
   id: number
   buyer_id: number
+  buyer_name?: string
   payment_date: string
   amount: number
   method: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE'
@@ -74,4 +78,39 @@ export interface User {
   role: 'ADMIN' | 'RECORDER' | 'VIEWER'
   first_name: string
   last_name: string
+}
+
+export interface PaginatedResponse<T> {
+  count: number
+  next: string | null
+  previous: string | null
+  results: T[]
+}
+
+export interface DashboardAnalytics {
+  as_of_date: string
+  production: {
+    today_morning_litres: string
+    today_evening_litres: string
+    today_total_litres: string
+    yesterday_total_litres: string
+    week_total_litres: string
+    month_total_litres: string
+  }
+  herd: {
+    total_cows: number
+    producing_cows: number
+    dry_cows: number
+    sick_cows: number
+  }
+  finance: {
+    total_billed: string
+    total_paid: string
+    outstanding_balance: string
+  }
+  top_cow: {
+    cow_code: string
+    display_name: string
+    weekly_litres: string
+  } | null
 }

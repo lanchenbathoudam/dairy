@@ -13,8 +13,11 @@ import {
   Menu,
   X,
   Sparkles,
+  AlertTriangle,
+  RefreshCw,
 } from 'lucide-react'
 import { useAuth } from '../context/AuthContext'
+import { useFarm } from '../context/FarmContext'
 import AmbientBackground from './AmbientBackground'
 import Topbar from './Topbar'
 
@@ -25,25 +28,26 @@ interface NavItem {
   badge?: string
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard },
-  { to: '/cows', label: 'Cows Register', icon: Milk, badge: '15' },
-  { to: '/milk-entry', label: 'Milking Session', icon: Sparkles, badge: 'New' },
-  { to: '/records', label: 'Milk Records', icon: ClipboardList },
-  { to: '/analytics', label: 'Analytics', icon: LineChart },
-  { to: '/supply', label: 'Wholesale Supply', icon: Truck },
-  { to: '/payments', label: 'Payments Ledger', icon: Wallet },
-  { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
-  { to: '/settings', label: 'Settings', icon: Settings },
-]
-
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, logout } = useAuth()
+  const { cows, isLoading, isError, errorMessage, refetchAll } = useFarm()
   const navigate = useNavigate()
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
 
-  const handleLogout = () => {
-    logout()
+  const navItems: NavItem[] = [
+    { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+    { to: '/cows', label: 'Cows Register', icon: Milk, badge: cows.length > 0 ? String(cows.length) : undefined },
+    { to: '/milk-entry', label: 'Milking Session', icon: Sparkles, badge: 'New' },
+    { to: '/records', label: 'Milk Records', icon: ClipboardList },
+    { to: '/analytics', label: 'Analytics', icon: LineChart },
+    { to: '/supply', label: 'Wholesale Supply', icon: Truck },
+    { to: '/payments', label: 'Payments Ledger', icon: Wallet },
+    { to: '/reports', label: 'Reports', icon: FileSpreadsheet },
+    { to: '/settings', label: 'Settings', icon: Settings },
+  ]
+
+  const handleLogout = async () => {
+    await logout()
     navigate('/login')
   }
 
@@ -117,7 +121,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Main Navigation Links */}
           <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-1 space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon
               return (
                 <NavLink
@@ -151,11 +155,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <div className="glass rounded-2xl p-2.5">
               <div className="flex items-center gap-2.5 mb-2">
                 <div className="w-8 h-8 rounded-xl icon-chip icon-chip-emerald shrink-0 text-xs font-bold">
-                  {user?.first_name?.[0] || 'F'}
+                  {user?.first_name?.[0] || user?.username?.[0]?.toUpperCase() || 'F'}
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200 truncate">
-                    {user?.first_name ? `${user.first_name} ${user.last_name}` : 'Farm User'}
+                    {user?.first_name ? `${user.first_name} ${user.last_name}`.trim() : user?.username || 'Farm User'}
                   </p>
                   <p className="text-[10px] text-neutral-500 dark:text-neutral-400 capitalize">
                     {user?.role?.toLowerCase() || 'Admin'}
@@ -194,7 +198,33 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         </div>
 
         <div className="p-4 sm:p-6 lg:p-8 flex-1 max-w-7xl w-full mx-auto space-y-6">
-          {children}
+          {isError && (
+            <div className="p-4 rounded-2xl glass border border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-200 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-xs">
+                <AlertTriangle size={18} className="text-rose-500 shrink-0" />
+                <div>
+                  <span className="font-bold">Backend API Sync Error: </span>
+                  <span>{errorMessage || 'Could not reach the DairyTrack server. Ensure Django backend is running.'}</span>
+                </div>
+              </div>
+              <button
+                onClick={refetchAll}
+                className="px-3 py-1.5 rounded-xl glass text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black/5 cursor-pointer shrink-0"
+              >
+                <RefreshCw size={12} /> Retry
+              </button>
+            </div>
+          )}
+
+          {isLoading ? (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-pulse">
+              {[1, 2, 3].map(n => (
+                <div key={n} className="glass rounded-3xl h-32 p-5" />
+              ))}
+            </div>
+          ) : (
+            children
+          )}
         </div>
       </main>
     </div>

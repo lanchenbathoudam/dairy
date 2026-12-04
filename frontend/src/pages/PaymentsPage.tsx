@@ -10,11 +10,17 @@ import {
   DollarSign,
 } from 'lucide-react'
 import { useFarm } from '../context/FarmContext'
+import { useAuth } from '../context/AuthContext'
+import { extractApiError } from '../services/api'
 import Modal from '../components/Modal'
 
 export const PaymentsPage: React.FC = () => {
   const { payments, supply, buyer, recordPayment } = useFarm()
+  const { user } = useAuth()
+  const canWrite = user?.role === 'ADMIN' || user?.role === 'RECORDER'
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [paymentDate, setPaymentDate] = useState(new Date().toISOString().split('T')[0])
   const [amount, setAmount] = useState('')
@@ -26,24 +32,34 @@ export const PaymentsPage: React.FC = () => {
   const totalPaid = payments.reduce((sum, p) => sum + p.amount, 0)
   const balanceOutstanding = Math.max(0, totalBilled - totalPaid)
 
-  const handleRecordPayment = (e: React.FormEvent) => {
+  const handleRecordPayment = async (e: React.FormEvent) => {
     e.preventDefault()
     const amt = parseFloat(amount)
-    if (isNaN(amt) || amt <= 0) return
+    if (isNaN(amt) || amt <= 0) {
+      setFormError('Payment amount must be greater than zero.')
+      return
+    }
+    setFormError(null)
+    setIsSubmitting(true)
+    try {
+      await recordPayment({
+        buyer_id: buyer.id,
+        payment_date: paymentDate,
+        amount: amt,
+        method,
+        reference_no: refNo || `TXN-${Date.now().toString().slice(-6)}`,
+        notes,
+      })
 
-    recordPayment({
-      buyer_id: buyer.id,
-      payment_date: paymentDate,
-      amount: amt,
-      method,
-      reference_no: refNo || `TXN-${Date.now().toString().slice(-6)}`,
-      notes,
-    })
-
-    setIsPaymentModalOpen(false)
-    setAmount('')
-    setRefNo('')
-    setNotes('')
+      setIsPaymentModalOpen(false)
+      setAmount('')
+      setRefNo('')
+      setNotes('')
+    } catch (err) {
+      setFormError(extractApiError(err, 'Failed to record payment.'))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -58,13 +74,18 @@ export const PaymentsPage: React.FC = () => {
             Track remittances received from {buyer.name} and monitor outstanding credit balance
           </p>
         </div>
-        <button
-          onClick={() => setIsPaymentModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer"
-        >
-          <Plus size={16} />
-          <span>Record Remittance</span>
-        </button>
+        {canWrite && (
+          <button
+            onClick={() => {
+              setFormError(null)
+              setIsPaymentModalOpen(true)
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer"
+          >
+            <Plus size={16} />
+            <span>Record Remittance</span>
+          </button>
+        )}
       </div>
 
       {/* 3 Metrics Cards */}
@@ -141,6 +162,11 @@ export const PaymentsPage: React.FC = () => {
       {/* Modal: Record Remittance */}
       <Modal isOpen={isPaymentModalOpen} onClose={() => setIsPaymentModalOpen(false)} title="Record Buyer Remittance">
         <form onSubmit={handleRecordPayment} className="space-y-4 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
           <div>
             <label className="block text-neutral-600 dark:text-neutral-300 font-semibold mb-1">Payment Date</label>
             <input
@@ -206,9 +232,10 @@ export const PaymentsPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-md shadow-emerald-600/30"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold shadow-md shadow-emerald-600/30 cursor-pointer"
             >
-              Record Payment
+              {isSubmitting ? 'Recording...' : 'Record Payment'}
             </button>
           </div>
         </form>

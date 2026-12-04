@@ -10,7 +10,10 @@ class BuyerSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Buyer
-        fields = ['id', 'name', 'phone', 'address', 'is_active', 'created_at', 'total_supplied_litres', 'total_billed_amount']
+        fields = [
+            'id', 'name', 'contact_person', 'phone', 'email', 'address',
+            'is_active', 'created_at', 'total_supplied_litres', 'total_billed_amount'
+        ]
         read_only_fields = ['id', 'created_at', 'total_supplied_litres', 'total_billed_amount']
 
     def get_total_supplied_litres(self, obj):

@@ -8,15 +8,22 @@ class MilkRecordSerializer(serializers.ModelSerializer):
     cow_code = serializers.CharField(source='cow.cow_code', read_only=True)
     cow_name = serializers.CharField(source='cow.display_name', read_only=True)
     cow_breed = serializers.CharField(source='cow.breed', read_only=True)
+    entered_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = MilkRecord
         fields = [
             'id', 'cow', 'cow_code', 'cow_name', 'cow_breed',
             'production_date', 'session', 'quantity_litres',
-            'notes', 'entered_by', 'created_at', 'updated_at'
+            'notes', 'entered_by', 'entered_by_name', 'created_at', 'updated_at'
         ]
-        read_only_fields = ['id', 'created_at', 'updated_at']
+        read_only_fields = ['id', 'created_at', 'updated_at', 'entered_by_name']
+
+    def get_entered_by_name(self, obj):
+        if obj.entered_by:
+            full = f"{obj.entered_by.first_name} {obj.entered_by.last_name}".strip()
+            return full or obj.entered_by.username
+        return 'Staff'
 
     def validate_quantity_litres(self, value):
         if value < Decimal('0.00'):

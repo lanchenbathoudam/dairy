@@ -11,10 +11,14 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { useFarm } from '../context/FarmContext'
+import { useAuth } from '../context/AuthContext'
+import { extractApiError } from '../services/api'
 import { MilkingSession } from '../types'
 
 export const MilkEntryPage: React.FC = () => {
   const { cows, records, recordMilkingSession } = useFarm()
+  const { user } = useAuth()
+  const canWrite = user?.role === 'ADMIN' || user?.role === 'RECORDER'
   const navigate = useNavigate()
 
   const [date, setDate] = useState(new Date().toISOString().split('T')[0])
@@ -22,6 +26,8 @@ export const MilkEntryPage: React.FC = () => {
     return new Date().getHours() < 14 ? 'MORNING' : 'EVENING'
   })
   const [successMessage, setSuccessMessage] = useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
 
   // Initialize input values with existing records for this (date, session) if present
   const [yieldInputs, setYieldInputs] = useState<Record<number, string>>(() => {
@@ -68,22 +74,37 @@ export const MilkEntryPage: React.FC = () => {
 
   const activeCows = cows.filter(c => c.status === 'ACTIVE')
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!canWrite) return
+    setErrorMessage(null)
 
-    const entries = activeCows.map(cow => {
-      const raw = yieldInputs[cow.id]
-      const litres = raw ? parseFloat(raw) : 0
-      return { cowId: cow.id, litres }
-    })
+    const entries = activeCows
+      .filter(cow => yieldInputs[cow.id] !== undefined && yieldInputs[cow.id] !== '')
+      .map(cow => ({
+        cowId: cow.id,
+        litres: parseFloat(yieldInputs[cow.id]) || 0,
+      }))
 
-    recordMilkingSession(date, session, entries)
-    setSuccessMessage(`Successfully logged ${session.toLowerCase()} session for ${date}: ${liveTotalLitres.toFixed(1)} Litres.`)
+    if (entries.length === 0) {
+      setErrorMessage('Enter milk yield for at least one active cow before submitting.')
+      return
+    }
 
-    setTimeout(() => {
-      setSuccessMessage(null)
-      navigate('/records')
-    }, 1800)
+    setIsSubmitting(true)
+    try {
+      await recordMilkingSession(date, session, entries)
+      setSuccessMessage(`Successfully logged ${session.toLowerCase()} session for ${date}: ${liveTotalLitres.toFixed(1)} Litres.`)
+
+      setTimeout(() => {
+        setSuccessMessage(null)
+        navigate('/records')
+      }, 1500)
+    } catch (err) {
+      setErrorMessage(extractApiError(err, 'Failed to submit milking session.'))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const handleQuickFillAverage = () => {
@@ -112,6 +133,20 @@ export const MilkEntryPage: React.FC = () => {
         <div className="p-4 rounded-2xl glass border border-emerald-500/50 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 flex items-center gap-3 animate-in fade-in">
           <CheckCircle2 size={20} className="text-emerald-500 shrink-0" />
           <p className="text-xs font-semibold">{successMessage}</p>
+        </div>
+      )}
+
+      {errorMessage && (
+        <div className="p-4 rounded-2xl glass border border-rose-500/50 bg-rose-500/10 text-rose-800 dark:text-rose-200 flex items-center gap-3">
+          <AlertCircle size={20} className="text-rose-500 shrink-0" />
+          <p className="text-xs font-semibold">{errorMessage}</p>
+        </div>
+      )}
+
+      {!canWrite && (
+        <div className="p-4 rounded-2xl glass border border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-200 flex items-center gap-3">
+          <AlertCircle size={18} className="text-amber-500 shrink-0" />
+          <p className="text-xs font-semibold">Read-only viewer role active. Switch to Recorder or Admin to submit milk sessions.</p>
         </div>
       )}
 
@@ -268,10 +303,15 @@ export const MilkEntryPage: React.FC = () => {
           </button>
           <button
             type="submit"
-            className="px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-lg shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer flex items-center gap-2"
+            disabled={!canWrite || isSubmitting}
+            className="px-6 py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-bold shadow-lg shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer flex items-center gap-2"
           >
             <Sparkles size={15} />
-            <span>Submit {session.toLowerCase()} Session ({liveTotalLitres.toFixed(1)} L)</span>
+            <span>
+              {isSubmitting
+                ? 'Saving Session...'
+                : `Submit ${session.toLowerCase()} Session (${liveTotalLitres.toFixed(1)} L)`}
+            </span>
           </button>
         </div>
       </form>

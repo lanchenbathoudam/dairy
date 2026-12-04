@@ -11,11 +11,17 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { useFarm } from '../context/FarmContext'
+import { useAuth } from '../context/AuthContext'
+import { extractApiError } from '../services/api'
 import Modal from '../components/Modal'
 
 export const SupplyPage: React.FC = () => {
   const { supply, buyer, rate, records, recordSupply } = useFarm()
+  const { user } = useAuth()
+  const canWrite = user?.role === 'ADMIN' || user?.role === 'RECORDER'
   const [isSupplyModalOpen, setIsSupplyModalOpen] = useState(false)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
   const [date, setDate] = useState(new Date().toISOString().split('T')[0])
   const [session, setSession] = useState<'FULL_DAY' | 'MORNING' | 'EVENING'>('FULL_DAY')
@@ -35,14 +41,25 @@ export const SupplyPage: React.FC = () => {
   const totalSuppliedAllTime = supply.reduce((sum, s) => sum + s.quantity_litres, 0)
   const totalAmountAllTime = supply.reduce((sum, s) => sum + s.total_amount, 0)
 
-  const handleSubmitSupply = (e: React.FormEvent) => {
+  const handleSubmitSupply = async (e: React.FormEvent) => {
     e.preventDefault()
     const vol = parseFloat(litres)
-    if (isNaN(vol) || vol <= 0) return
-    recordSupply(date, session, vol, notes)
-    setIsSupplyModalOpen(false)
-    setLitres('')
-    setNotes('')
+    if (isNaN(vol) || vol <= 0) {
+      setFormError('Quantity must be greater than zero.')
+      return
+    }
+    setFormError(null)
+    setIsSubmitting(true)
+    try {
+      await recordSupply(date, session, vol, notes)
+      setIsSupplyModalOpen(false)
+      setLitres('')
+      setNotes('')
+    } catch (err) {
+      setFormError(extractApiError(err, 'Failed to record supply dispatch.'))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   return (
@@ -57,13 +74,18 @@ export const SupplyPage: React.FC = () => {
             Reconcile daily milk produced on farm against volume handed over to wholesale buyer
           </p>
         </div>
-        <button
-          onClick={() => setIsSupplyModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer"
-        >
-          <Plus size={16} />
-          <span>Log Daily Supply Dispatch</span>
-        </button>
+        {canWrite && (
+          <button
+            onClick={() => {
+              setFormError(null)
+              setIsSupplyModalOpen(true)
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer"
+          >
+            <Plus size={16} />
+            <span>Log Daily Supply Dispatch</span>
+          </button>
+        )}
       </div>
 
       {/* 3-Card Summary Grid */}
@@ -180,6 +202,11 @@ export const SupplyPage: React.FC = () => {
       {/* Modal: Record Supply */}
       <Modal isOpen={isSupplyModalOpen} onClose={() => setIsSupplyModalOpen(false)} title="Log Wholesale Supply Dispatch">
         <form onSubmit={handleSubmitSupply} className="space-y-4 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
           <div>
             <label className="block text-neutral-600 dark:text-neutral-300 font-semibold mb-1">Dispatch Date</label>
             <input
@@ -239,9 +266,10 @@ export const SupplyPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-md shadow-emerald-600/30"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold shadow-md shadow-emerald-600/30 cursor-pointer"
             >
-              Confirm Dispatch
+              {isSubmitting ? 'Saving...' : 'Confirm Dispatch'}
             </button>
           </div>
         </form>

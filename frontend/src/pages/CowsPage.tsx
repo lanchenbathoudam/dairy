@@ -13,16 +13,22 @@ import {
   CheckCircle2,
 } from 'lucide-react'
 import { useFarm } from '../context/FarmContext'
+import { useAuth } from '../context/AuthContext'
+import { extractApiError } from '../services/api'
 import { Cow, CowStatus } from '../types'
 import PillTabs from '../components/PillTabs'
 import Modal from '../components/Modal'
 
 export const CowsPage: React.FC = () => {
   const { cows, addCow, updateCowStatus } = useFarm()
+  const { user } = useAuth()
+  const canWrite = user?.role === 'ADMIN' || user?.role === 'RECORDER'
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL')
   const [searchQuery, setSearchQuery] = useState('')
   const [isAddModalOpen, setIsAddModalOpen] = useState(false)
   const [selectedCowForEdit, setSelectedCowForEdit] = useState<Cow | null>(null)
+  const [isSubmitting, setIsSubmitting] = useState(false)
+  const [formError, setFormError] = useState<string | null>(null)
 
   // Form states for new cow
   const [newCode, setNewCode] = useState('')
@@ -57,31 +63,51 @@ export const CowsPage: React.FC = () => {
     })
   }, [cows, selectedStatus, searchQuery])
 
-  const handleCreateCow = (e: React.FormEvent) => {
+  const handleCreateCow = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!newCode || !newName) return
-    addCow({
-      cow_code: newCode,
-      display_name: newName,
-      breed: newBreed,
-      joined_on: newJoinedOn,
-      status: newStatus,
-      notes: newNotes,
-    })
-    setIsAddModalOpen(false)
-    setNewCode('')
-    setNewName('')
-    setNewNotes('')
+    if (!newCode.trim() || !newName.trim()) {
+      setFormError('Ear tag code and display name are required.')
+      return
+    }
+    setFormError(null)
+    setIsSubmitting(true)
+    try {
+      await addCow({
+        cow_code: newCode.trim().toUpperCase(),
+        display_name: newName.trim(),
+        breed: newBreed,
+        joined_on: newJoinedOn,
+        status: newStatus,
+        notes: newNotes,
+      })
+      setIsAddModalOpen(false)
+      setNewCode('')
+      setNewName('')
+      setNewNotes('')
+    } catch (err) {
+      setFormError(extractApiError(err, 'Failed to register cow.'))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
-  const handleUpdateStatus = (e: React.FormEvent) => {
+  const handleUpdateStatus = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!selectedCowForEdit) return
-    updateCowStatus(selectedCowForEdit.id, editStatus, editNotes)
-    setSelectedCowForEdit(null)
+    setFormError(null)
+    setIsSubmitting(true)
+    try {
+      await updateCowStatus(selectedCowForEdit.id, editStatus, editNotes)
+      setSelectedCowForEdit(null)
+    } catch (err) {
+      setFormError(extractApiError(err, 'Failed to update cow status.'))
+    } finally {
+      setIsSubmitting(false)
+    }
   }
 
   const openEditModal = (cow: Cow) => {
+    setFormError(null)
     setSelectedCowForEdit(cow)
     setEditStatus(cow.status)
     setEditNotes(cow.notes || '')
@@ -128,13 +154,18 @@ export const CowsPage: React.FC = () => {
             Individual cow identities, physiological status, and lactation records
           </p>
         </div>
-        <button
-          onClick={() => setIsAddModalOpen(true)}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer"
-        >
-          <Plus size={16} />
-          <span>Register New Cow</span>
-        </button>
+        {canWrite && (
+          <button
+            onClick={() => {
+              setFormError(null)
+              setIsAddModalOpen(true)
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-md shadow-emerald-600/30 transition-all hover:-translate-y-0.5 cursor-pointer"
+          >
+            <Plus size={16} />
+            <span>Register New Cow</span>
+          </button>
+        )}
       </div>
 
       {/* Filter Tabs & Search Bar */}
@@ -219,12 +250,14 @@ export const CowsPage: React.FC = () => {
               )}
             </div>
 
-            <button
-              onClick={() => openEditModal(cow)}
-              className="w-full py-2 text-xs font-semibold rounded-xl glass hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
-            >
-              Update Status / Observations
-            </button>
+            {canWrite && (
+              <button
+                onClick={() => openEditModal(cow)}
+                className="w-full py-2 text-xs font-semibold rounded-xl glass hover:bg-black/5 dark:hover:bg-white/10 text-neutral-700 dark:text-neutral-200 transition-colors cursor-pointer"
+              >
+                Update Status / Observations
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -238,6 +271,11 @@ export const CowsPage: React.FC = () => {
       {/* Modal: Register New Cow */}
       <Modal isOpen={isAddModalOpen} onClose={() => setIsAddModalOpen(false)} title="Register Cow in Herd">
         <form onSubmit={handleCreateCow} className="space-y-4 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
           <div>
             <label className="block text-neutral-600 dark:text-neutral-300 font-semibold mb-1">
               Permanent Ear Tag Code (Unique)
@@ -323,9 +361,10 @@ export const CowsPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-md shadow-emerald-600/30"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold shadow-md shadow-emerald-600/30 cursor-pointer"
             >
-              Save Cow
+              {isSubmitting ? 'Saving...' : 'Save Cow'}
             </button>
           </div>
         </form>
@@ -338,6 +377,11 @@ export const CowsPage: React.FC = () => {
         title={`Update ${selectedCowForEdit?.display_name} (${selectedCowForEdit?.cow_code})`}
       >
         <form onSubmit={handleUpdateStatus} className="space-y-4 text-xs">
+          {formError && (
+            <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-700 dark:text-rose-300">
+              {formError}
+            </div>
+          )}
           <div>
             <label className="block text-neutral-600 dark:text-neutral-300 font-semibold mb-1">Operational Status</label>
             <select
@@ -371,9 +415,10 @@ export const CowsPage: React.FC = () => {
             </button>
             <button
               type="submit"
-              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold shadow-md shadow-emerald-600/30"
+              disabled={isSubmitting}
+              className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-semibold shadow-md shadow-emerald-600/30 cursor-pointer"
             >
-              Update Status
+              {isSubmitting ? 'Updating...' : 'Update Status'}
             </button>
           </div>
         </form>

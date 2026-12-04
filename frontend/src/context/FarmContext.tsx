@@ -1,6 +1,22 @@
-import React, { createContext, useContext, useState } from 'react'
-import { Cow, MilkRecord, SupplyRecord, Payment, Buyer, MilkRate } from '../types'
-import { INITIAL_COWS, INITIAL_RECORDS, INITIAL_SUPPLY, INITIAL_PAYMENTS, BUYER_PROFILE, CURRENT_RATE } from '../services/mockData'
+import React, { createContext, useContext } from 'react'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import {
+  Cow,
+  MilkRecord,
+  SupplyRecord,
+  Payment,
+  Buyer,
+  MilkRate,
+  DashboardAnalytics,
+} from '../types'
+import {
+  cowsApi,
+  productionApi,
+  supplyApi,
+  financeApi,
+  analyticsApi,
+} from '../services/dairyApi'
+import { useAuth } from './AuthContext'
 
 interface FarmContextType {
   cows: Cow[]
@@ -9,107 +25,249 @@ interface FarmContextType {
   payments: Payment[]
   buyer: Buyer
   rate: MilkRate
-  addCow: (cow: Omit<Cow, 'id'>) => void
-  updateCowStatus: (cowId: number, status: Cow['status'], notes?: string) => void
-  recordMilkingSession: (date: string, session: 'MORNING' | 'EVENING', entries: { cowId: number; litres: number }[]) => void
-  recordSupply: (date: string, session: 'MORNING' | 'EVENING' | 'FULL_DAY', litres: number, notes?: string) => void
-  recordPayment: (payment: Omit<Payment, 'id'>) => void
+  dashboardStats: DashboardAnalytics | undefined
+  isLoading: boolean
+  isError: boolean
+  errorMessage: string | null
+  refetchAll: () => void
+  addCow: (cow: Omit<Cow, 'id'>) => Promise<Cow>
+  updateCowStatus: (cowId: number, status: Cow['status'], notes?: string) => Promise<Cow>
+  recordMilkingSession: (
+    date: string,
+    session: 'MORNING' | 'EVENING',
+    entries: { cowId: number; litres: number }[]
+  ) => Promise<void>
+  recordSupply: (
+    date: string,
+    session: 'MORNING' | 'EVENING' | 'FULL_DAY',
+    litres: number,
+    notes?: string
+  ) => Promise<SupplyRecord>
+  recordPayment: (payment: Omit<Payment, 'id'>) => Promise<Payment>
+}
+
+const FALLBACK_BUYER: Buyer = {
+  id: 1,
+  name: 'Loading Buyer...',
+  contact_person: '',
+  phone: '',
+  email: '',
+  address: '',
+  is_active: true,
+}
+
+const FALLBACK_RATE: MilkRate = {
+  id: 1,
+  rate_per_litre: 0,
+  effective_from: '',
+  effective_to: null,
+  notes: '',
 }
 
 const FarmContext = createContext<FarmContextType | undefined>(undefined)
 
 export const FarmProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [cows, setCows] = useState<Cow[]>(INITIAL_COWS)
-  const [records, setRecords] = useState<MilkRecord[]>(INITIAL_RECORDS)
-  const [supply, setSupply] = useState<SupplyRecord[]>(INITIAL_SUPPLY)
-  const [payments, setPayments] = useState<Payment[]>(INITIAL_PAYMENTS)
-  const [buyer] = useState<Buyer>(BUYER_PROFILE)
-  const [rate] = useState<MilkRate>(CURRENT_RATE)
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const enabled = Boolean(user)
 
-  const addCow = (newCowData: Omit<Cow, 'id'>) => {
-    const newCow: Cow = {
-      ...newCowData,
-      id: cows.length + 1,
-      last_yield: 0,
-      days_in_lactation: 0
-    }
-    setCows(prev => [...prev, newCow])
+  const cowsQuery = useQuery({
+    queryKey: ['cows'],
+    queryFn: cowsApi.list,
+    enabled,
+  })
+
+  const recordsQuery = useQuery({
+    queryKey: ['production', 'records'],
+    queryFn: () => productionApi.listRecords(),
+    enabled,
+  })
+
+  const supplyQuery = useQuery({
+    queryKey: ['supply', 'records'],
+    queryFn: supplyApi.listSupply,
+    enabled,
+  })
+
+  const buyersQuery = useQuery({
+    queryKey: ['supply', 'buyers'],
+    queryFn: supplyApi.listBuyers,
+    enabled,
+  })
+
+  const rateQuery = useQuery({
+    queryKey: ['supply', 'rate', 'current'],
+    queryFn: supplyApi.getCurrentRate,
+    enabled,
+  })
+
+  const paymentsQuery = useQuery({
+    queryKey: ['finance', 'payments'],
+    queryFn: financeApi.listPayments,
+    enabled,
+  })
+
+  const dashboardQuery = useQuery({
+    queryKey: ['analytics', 'dashboard'],
+    queryFn: analyticsApi.dashboard,
+    enabled,
+  })
+
+  const addCowMutation = useMutation({
+    mutationFn: (cow: Omit<Cow, 'id'>) => cowsApi.create(cow),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cows'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+
+  const updateCowStatusMutation = useMutation({
+    mutationFn: ({ cowId, status, notes }: { cowId: number; status: Cow['status']; notes?: string }) =>
+      cowsApi.updateStatus(cowId, status, notes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['cows'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+
+  const batchSessionMutation = useMutation({
+    mutationFn: (payload: {
+      date: string
+      session: 'MORNING' | 'EVENING'
+      entries: { cowId: number; litres: number }[]
+    }) =>
+      productionApi.submitBatchSession({
+        production_date: payload.date,
+        session: payload.session,
+        entries: payload.entries.map(e => ({
+          cow_id: e.cowId,
+          quantity_litres: e.litres.toFixed(2),
+        })),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['production'] })
+      queryClient.invalidateQueries({ queryKey: ['cows'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+
+  const createSupplyMutation = useMutation({
+    mutationFn: (payload: {
+      buyer: number
+      date: string
+      session: 'MORNING' | 'EVENING' | 'FULL_DAY'
+      litres: number
+      notes?: string
+    }) =>
+      supplyApi.createSupply({
+        buyer: payload.buyer,
+        supply_date: payload.date,
+        session: payload.session,
+        quantity_litres: payload.litres.toFixed(2),
+        notes: payload.notes,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['supply'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+
+  const createPaymentMutation = useMutation({
+    mutationFn: (payment: Omit<Payment, 'id'>) =>
+      financeApi.createPayment({
+        buyer: payment.buyer_id,
+        payment_date: payment.payment_date,
+        amount: payment.amount.toFixed(2),
+        method: payment.method,
+        reference_no: payment.reference_no,
+        notes: payment.notes,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['finance'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+
+  const cows = cowsQuery.data ?? []
+  const records = recordsQuery.data ?? []
+  const supply = supplyQuery.data ?? []
+  const payments = paymentsQuery.data ?? []
+  const buyers = buyersQuery.data ?? []
+  const activeBuyer = buyers.find(b => b.is_active) ?? buyers[0] ?? FALLBACK_BUYER
+  const rate = rateQuery.data ?? FALLBACK_RATE
+
+  const isLoading =
+    cowsQuery.isLoading ||
+    recordsQuery.isLoading ||
+    supplyQuery.isLoading ||
+    paymentsQuery.isLoading ||
+    buyersQuery.isLoading
+
+  const firstError =
+    cowsQuery.error ||
+    recordsQuery.error ||
+    supplyQuery.error ||
+    paymentsQuery.error ||
+    buyersQuery.error
+
+  const isError = Boolean(firstError)
+  const errorMessage = firstError instanceof Error ? firstError.message : null
+
+  const refetchAll = () => {
+    queryClient.invalidateQueries()
   }
 
-  const updateCowStatus = (cowId: number, status: Cow['status'], notes?: string) => {
-    setCows(prev => prev.map(c => c.id === cowId ? { ...c, status, notes: notes || c.notes } : c))
+  const addCow = (cow: Omit<Cow, 'id'>) => addCowMutation.mutateAsync(cow)
+
+  const updateCowStatus = (cowId: number, status: Cow['status'], notes?: string) =>
+    updateCowStatusMutation.mutateAsync({ cowId, status, notes })
+
+  const recordMilkingSession = async (
+    date: string,
+    session: 'MORNING' | 'EVENING',
+    entries: { cowId: number; litres: number }[]
+  ) => {
+    await batchSessionMutation.mutateAsync({ date, session, entries })
   }
 
-  const recordMilkingSession = (date: string, session: 'MORNING' | 'EVENING', entries: { cowId: number; litres: number }[]) => {
-    const newRecords: MilkRecord[] = entries.map((entry, idx) => {
-      const cow = cows.find(c => c.id === entry.cowId)
-      return {
-        id: records.length + idx + 1,
-        cow_id: entry.cowId,
-        cow_code: cow?.cow_code || `COW-${entry.cowId}`,
-        cow_name: cow?.display_name || `Cow #${entry.cowId}`,
-        production_date: date,
-        session,
-        quantity_litres: entry.litres,
-        entered_by: 'Staff',
-        created_at: new Date().toISOString()
-      }
+  const recordSupply = (
+    date: string,
+    session: 'MORNING' | 'EVENING' | 'FULL_DAY',
+    litres: number,
+    notes?: string
+  ) =>
+    createSupplyMutation.mutateAsync({
+      buyer: activeBuyer.id,
+      date,
+      session,
+      litres,
+      notes,
     })
 
-    // Remove any existing records for this (cow, date, session) to prevent duplicates
-    const entryCowIds = new Set(entries.map(e => e.cowId))
-    const filteredOldRecords = records.filter(r => !(r.production_date === date && r.session === session && entryCowIds.has(r.cow_id)))
-
-    setRecords([...filteredOldRecords, ...newRecords])
-
-    // Update cows last_yield
-    setCows(prev => prev.map(c => {
-      const found = entries.find(e => e.cowId === c.id)
-      if (found) {
-        return { ...c, last_yield: found.litres }
-      }
-      return c
-    }))
-  }
-
-  const recordSupply = (date: string, session: 'MORNING' | 'EVENING' | 'FULL_DAY', litres: number, notes?: string) => {
-    const totalAmount = Number((litres * rate.rate_per_litre).toFixed(2))
-    const newSupplyItem: SupplyRecord = {
-      id: supply.length + 1,
-      buyer_id: buyer.id,
-      buyer_name: buyer.name,
-      supply_date: date,
-      session,
-      quantity_litres: litres,
-      rate_per_litre_applied: rate.rate_per_litre,
-      total_amount: totalAmount,
-      notes: notes || 'Daily supply dispatch'
-    }
-    setSupply(prev => [newSupplyItem, ...prev])
-  }
-
-  const recordPayment = (paymentData: Omit<Payment, 'id'>) => {
-    const newPayment: Payment = {
-      ...paymentData,
-      id: payments.length + 1
-    }
-    setPayments(prev => [newPayment, ...prev])
-  }
+  const recordPayment = (payment: Omit<Payment, 'id'>) =>
+    createPaymentMutation.mutateAsync(payment)
 
   return (
-    <FarmContext.Provider value={{
-      cows,
-      records,
-      supply,
-      payments,
-      buyer,
-      rate,
-      addCow,
-      updateCowStatus,
-      recordMilkingSession,
-      recordSupply,
-      recordPayment
-    }}>
+    <FarmContext.Provider
+      value={{
+        cows,
+        records,
+        supply,
+        payments,
+        buyer: activeBuyer,
+        rate,
+        dashboardStats: dashboardQuery.data,
+        isLoading,
+        isError,
+        errorMessage,
+        refetchAll,
+        addCow,
+        updateCowStatus,
+        recordMilkingSession,
+        recordSupply,
+        recordPayment,
+      }}
+    >
       {children}
     </FarmContext.Provider>
   )
